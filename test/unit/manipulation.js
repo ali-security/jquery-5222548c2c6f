@@ -2580,7 +2580,9 @@ test( "Self-closing tags aren't expanded to a start and an end tag (gh-4642)", f
 			"append(): markup isn't moved out, input: " + html );
 		equal( countInjected( jQuery( html ) ), 0,
 			"jQuery(): markup isn't moved out, input: " + html );
-		equal( countInjected( jQuery.parseHTML( html ) ), 0,
+		// Use the live document as context: the default inert document has
+		// scripting disabled, so <noscript> content isn't raw text there
+		equal( countInjected( jQuery.parseHTML( html, document ) ), 0,
 			"jQuery.parseHTML(): markup isn't moved out, input: " + html );
 	}
 
