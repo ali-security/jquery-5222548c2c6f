@@ -2436,3 +2436,119 @@ test( "Make sure jQuery.fn.remove can work on elements in documentFragment", 1, 
 
 	equal( fragment.childNodes.length, 0, "div element was removed from documentFragment" );
 });
+
+test( "<option>/<optgroup> HTML isn't parsed inside a <select> wrapper (gh-4647)", function() {
+
+	var elems,
+		probe = document.createElement("div");
+
+	// Support: IE <=9 only
+	// IE <=9 replaces <option> tags with their contents when inserted outside of
+	// the select element, so the select wrapper is still required there.
+	probe.innerHTML = "<option></option>";
+	if ( !probe.lastChild ) {
+		expect( 2 );
+		strictEqual( jQuery.support.option, false, "jQuery.support.option is false in this browser" );
+		ok( true, "<option> needs a <select> wrapper in this browser" );
+		return;
+	}
+
+	expect( 10 );
+
+	strictEqual( jQuery.support.option, true, "jQuery.support.option is true in this browser" );
+
+	// Inside a <select> wrapper the stray </select> would close the wrapper and
+	// change how the rest of the markup is parsed.
+	elems = jQuery("<option>a</option></select><b>b</b>");
+	equal( elems.length, 2, "jQuery(): option and its sibling are both created" );
+	equal( elems[ 0 ] && elems[ 0 ].nodeName.toLowerCase(), "option", "jQuery(): first node is the option" );
+	equal( elems[ 1 ] && elems[ 1 ].nodeName.toLowerCase(), "b", "jQuery(): second node is the sibling" );
+
+	elems = jQuery.parseHTML("<optgroup label='g'></optgroup></select><b>b</b>");
+	equal( elems.length, 2, "jQuery.parseHTML(): optgroup and its sibling are both created" );
+	equal( elems[ 0 ] && elems[ 0 ].nodeName.toLowerCase(), "optgroup", "jQuery.parseHTML(): first node is the optgroup" );
+
+	elems = jQuery("<div/>").html("<option>a</option></select><b>b</b>").children();
+	equal( elems.length, 2, "html(): option and its sibling are both created" );
+
+	elems = jQuery("<div/>").append("<optgroup label='g'></optgroup></select><b>b</b>").children();
+	equal( elems.length, 2, "append(): optgroup and its sibling are both created" );
+
+	// <option> markup still works where it is meant to go
+	elems = jQuery("<select/>").append("<option>1</option><option>2</option>").children("option");
+	equal( elems.length, 2, "append(): <option> markup still lands in a <select>" );
+
+	elems = jQuery("<select/>").html("<optgroup label='g'><option>1</option></optgroup>").find("option");
+	equal( elems.length, 1, "html(): <optgroup> markup still lands in a <select>" );
+});
+
+asyncTest( "Sanitized <option>/<optgroup> HTML doesn't get unsanitized (gh-4647)", function() {
+
+	var container, i, j, payload,
+		executed = {},
+		payloads = [],
+		templates = [
+			// Thanks to Michał Bentkowski from Securitum for providing the first test case.
+			"<option><style></option></select><img src=url404 onerror=xss(#)></style>",
+			"<optgroup><style></optgroup></select><img src=url404 onerror=xss(#)></style>",
+			"<option><xmp></option></select><img src=url404 onerror=xss(#)></xmp>"
+		],
+		methods = [
+			[ "html", function( html ) {
+				jQuery("<div/>").appendTo( container ).html( html );
+			} ],
+			[ "append", function( html ) {
+				jQuery("<div/>").appendTo( container ).append( html );
+			} ],
+			[ "prepend", function( html ) {
+				jQuery("<div/>").appendTo( container ).prepend( html );
+			} ],
+			[ "before", function( html ) {
+				jQuery("<div/>").appendTo( container ).before( html );
+			} ],
+			[ "after", function( html ) {
+				jQuery("<div/>").appendTo( container ).after( html );
+			} ],
+			[ "jQuery", function( html ) {
+				jQuery( html );
+			} ],
+			[ "jQuery.parseHTML", function( html ) {
+				// Use the live document as context so that the images get loaded
+				jQuery.parseHTML( html, document );
+			} ]
+		];
+
+	expect( templates.length * methods.length + 1 );
+
+	window.xss = function( index ) {
+		executed[ index ] = true;
+	};
+
+	container = jQuery("<div/>").appendTo("#qunit-fixture");
+
+	for ( i = 0; i < templates.length; i++ ) {
+		for ( j = 0; j < methods.length; j++ ) {
+			payload = templates[ i ].replace( "#", payloads.length );
+			payloads.push( methods[ j ][ 0 ] + "( " + payload + " )" );
+			methods[ j ][ 1 ]( payload );
+		}
+	}
+
+	// Control: a plainly injected handler does run in this page, proving
+	// that the payloads above would be detected if they were executed.
+	jQuery("<div/>").appendTo( container ).html("<img src=url404 onerror=xss(-1)>");
+
+	setTimeout(function() {
+		for ( i = 0; i < payloads.length; i++ ) {
+			ok( !executed[ i ], "Insecure code wasn't executed, input: " + payloads[ i ] );
+		}
+		ok( executed[ -1 ], "A plainly injected handler does run (control)" );
+
+		try {
+			delete window.xss;
+		} catch ( e ) {
+			window.xss = undefined;
+		}
+		start();
+	}, 1000 );
+});
